@@ -779,7 +779,8 @@ export function App() {
           break;
         case 'p':
         case 'P':
-          setProgrammeOpen((prev) => !prev);
+          if (programmeOpen) setProgrammeOpen(false);
+          else handleOpenProgrammeEditor();
           break;
         case 'i':
         case 'I':
@@ -812,8 +813,10 @@ export function App() {
     handleChannelStep,
     handleVolumeStep,
     handleMuteToggle,
+    handleOpenProgrammeEditor,
     handlePreviewBumper,
     handlePreviewUpNext,
+    programmeOpen,
   ]);
 
   const viewportElement = (

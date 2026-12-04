@@ -94,6 +94,96 @@
   color: rgba(255, 255, 255, 0.72);
 }
 
+.loading-minigame {
+  width: min(100%, 360px);
+  margin-top: 6px;
+  color: rgba(255, 255, 255, 0.86);
+  font-family: var(--font-osd);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.loading-minigame-heading {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ray-gold);
+}
+
+.loading-minigame-arena {
+  position: relative;
+  height: 82px;
+  margin-top: 4px;
+  border: 1px solid rgba(255, 184, 0, 0.24);
+  border-radius: 10px;
+  background: rgba(4, 7, 14, 0.45);
+  overflow: hidden;
+}
+
+.loading-minigame-target {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 226, 130, 0.8);
+  border-radius: 50%;
+  background: rgba(255, 184, 0, 0.2);
+  color: #ffe083;
+  font-size: 1.15rem;
+  cursor: pointer;
+  transition: left 180ms ease, top 180ms ease, background 120ms ease;
+}
+
+.loading-minigame-target:hover,
+.loading-minigame-target:focus-visible {
+  background: rgba(255, 184, 0, 0.5);
+  outline: 2px solid #ffe083;
+  outline-offset: 2px;
+}
+
+.loading-minigame-instruction,
+.loading-minigame-win {
+  margin-top: 5px;
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.youtube-start-slate {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(3, 5, 10, 0.88);
+  color: #fff;
+  text-align: center;
+  padding: 20px;
+}
+
+.youtube-start-copy {
+  font-size: 0.95rem;
+}
+
+.youtube-start-button {
+  min-height: 44px;
+  padding: 10px 20px;
+  border: 1px solid rgba(255, 205, 72, 0.75);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffd24d 0%, #f5a900 100%);
+  color: #19130a;
+  font-family: var(--font-osd);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.youtube-start-button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
 .standby-bars {
   position: absolute;
   inset: 0;

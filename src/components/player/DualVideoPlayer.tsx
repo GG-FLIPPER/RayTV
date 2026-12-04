@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import type { MediaItem } from '../../types/broadcast';
+import { LoadingMinigame } from './LoadingMinigame';
 
 interface YTPlayerInstance {
   destroy: () => void;
@@ -9,6 +11,7 @@ interface YTPlayerInstance {
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   getCurrentTime: () => number;
   playVideo: () => void;
+  getPlayerState?: () => number;
 }
 
 interface YTNamespace {
@@ -22,6 +25,10 @@ interface YTNamespace {
       events?: {
         onReady?: (event: { target: YTPlayerInstance }) => void;
         onError?: (event: { data: number }) => void;
+        onStateChange?: (event: {
+          target: YTPlayerInstance;
+          data: number;
+        }) => void;
       };
     }
   ) => YTPlayerInstance;
@@ -106,19 +113,23 @@ export function DualVideoPlayer({
   const latestSeekRef = useRef(targetSeekSec);
   const latestMutedRef = useRef(isMuted);
   const latestVolumeRef = useRef(volume);
+  const latestHiddenRef = useRef(isHiddenByBumper);
 
   const [useFallbackArchive, setUseFallbackArchive] = useState(false);
   const [streamError, setStreamError] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
+  const [needsUserPlay, setNeedsUserPlay] = useState(false);
 
   latestSeekRef.current = targetSeekSec;
   latestMutedRef.current = isMuted;
   latestVolumeRef.current = volume;
+  latestHiddenRef.current = isHiddenByBumper;
 
   useEffect(() => {
     setUseFallbackArchive(false);
     setStreamError(false);
     setIsBuffering(true);
+    setNeedsUserPlay(false);
   }, [program.id]);
 
   // Auto-skip dead streams cleanly after a brief Stand By notice
@@ -238,7 +249,9 @@ export function DualVideoPlayer({
     if (!wrapper) return;
 
     let cancelled = false;
+    let autoplayCheckTimer: number | null = null;
     setIsBuffering(true);
+    setNeedsUserPlay(false);
 
     wrapper.innerHTML = '';
     const mountDiv = document.createElement('div');
@@ -259,6 +272,7 @@ export function DualVideoPlayer({
           playsinline: 1,
           rel: 0,
           mute: 1,
+          origin: window.location.origin,
         };
         if (!program.isLive) {
           playerVars.start = Math.max(0, Math.floor(latestSeekRef.current));
@@ -275,20 +289,49 @@ export function DualVideoPlayer({
               const p = evt.target;
               ytPlayerRef.current = p;
               p.setVolume(latestVolumeRef.current);
-              if (latestMutedRef.current || isHiddenByBumper) {
-                p.mute();
-              } else {
-                p.unMute();
-              }
+              p.mute();
               if (!program.isLive) {
                 p.seekTo(Math.max(0, Math.floor(latestSeekRef.current)), true);
               }
               p.playVideo();
-              setIsBuffering(false);
-              setStreamError(false);
+              const iframe = wrapper.querySelector('iframe');
+              if (iframe) {
+                iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
+                iframe.title = `YouTube player: ${program.title}`;
+              }
+              autoplayCheckTimer = window.setTimeout(() => {
+                if (cancelled || p.getPlayerState?.() === 1) return;
+                if (p.getPlayerState?.() === 3) return;
+                setIsBuffering(false);
+                setNeedsUserPlay(true);
+              }, 4000);
+            },
+            onStateChange: ({ target, data }) => {
+              if (cancelled) return;
+              if (data === 1) {
+                if (autoplayCheckTimer !== null) {
+                  window.clearTimeout(autoplayCheckTimer);
+                  autoplayCheckTimer = null;
+                }
+                target.setVolume(latestVolumeRef.current);
+                if (latestMutedRef.current || latestHiddenRef.current) {
+                  target.mute();
+                } else {
+                  target.unMute();
+                }
+                setNeedsUserPlay(false);
+                setIsBuffering(false);
+                setStreamError(false);
+              } else if (data === 3) {
+                setNeedsUserPlay(false);
+                setIsBuffering(true);
+              }
             },
             onError: () => {
               if (cancelled) return;
+              if (autoplayCheckTimer !== null) {
+                window.clearTimeout(autoplayCheckTimer);
+              }
               if (program.fallbackArchiveSrc) {
                 setUseFallbackArchive(true);
               } else {
@@ -312,6 +355,9 @@ export function DualVideoPlayer({
 
     return () => {
       cancelled = true;
+      if (autoplayCheckTimer !== null) {
+        window.clearTimeout(autoplayCheckTimer);
+      }
       try {
         ytPlayerRef.current?.destroy();
       } catch {
@@ -367,6 +413,17 @@ export function DualVideoPlayer({
     isPoweredOn,
   ]);
 
+  const handleYouTubeStart = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const player = ytPlayerRef.current;
+    if (!player) return;
+    setNeedsUserPlay(false);
+    setIsBuffering(true);
+    if (isMuted || isHiddenByBumper) player.mute();
+    else player.unMute();
+    player.playVideo();
+  };
+
   if (!isPoweredOn) {
     return null;
   }
@@ -392,6 +449,22 @@ export function DualVideoPlayer({
           <div className="tuning-sun-spinner" aria-hidden="true" />
           <div className="tuning-text">TUNING RAYTV SATELLITE FEED...</div>
           <div className="tuning-sub">{program.title}</div>
+          <LoadingMinigame />
+        </div>
+      )}
+
+      {needsUserPlay && effectiveIsYouTube && !isHiddenByBumper && !streamError && (
+        <div className="youtube-start-slate">
+          <div className="youtube-start-copy">
+            Your browser paused automatic playback.
+          </div>
+          <button
+            type="button"
+            className="youtube-start-button"
+            onClick={handleYouTubeStart}
+          >
+            ▶ START CHANNEL
+          </button>
         </div>
       )}
 
