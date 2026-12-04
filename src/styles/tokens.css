@@ -1,0 +1,99 @@
+:root {
+  --font-display: 'Chakra Petch', sans-serif;
+  --font-cartoon: 'Fredoka', sans-serif;
+  --font-osd: 'VT323', monospace;
+  --font-body: 'Space Grotesk', sans-serif;
+
+  /* RayTV Solar Brand Palette */
+  --ray-gold: #ffb800;
+  --ray-amber: #ff7a00;
+  --ray-sun-core: #fff3b0;
+  --ray-sky: #00b4d8;
+  --ray-cobalt: #0d2b6b;
+  --ray-phosphor: #39ff14;
+
+  /* Brushed Silver Sony WEGA Trinitron Hardware */
+  --wega-silver-light: #e5e8ee;
+  --wega-silver-mid: #b6bdc8;
+  --wega-silver-dark: #7d8694;
+  --wega-graphite: #252a33;
+  --wega-recess: #111419;
+
+  /* Holiday December Tokens */
+  --holiday-red: #e63946;
+  --holiday-pine: #165b33;
+  --holiday-frost: #90e0ef;
+  --holiday-gold: #ffd166;
+
+  /* Modern UI Surface Tokens */
+  --modern-bg: #080b12;
+  --modern-glass: rgba(15, 20, 32, 0.78);
+  --modern-border: rgba(255, 255, 255, 0.12);
+  --modern-text: #f3f5f9;
+  --modern-muted: #9aa7bd;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  width: 100%;
+  font-family: var(--font-body);
+  background: #0b0e16;
+  color: #f4f6fb;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--ray-gold);
+  outline-offset: 2px;
+}
+
+.live-red-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff3b3b;
+  box-shadow: 0 0 8px #ff3b3b;
+  animation: livePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-slow {
+  animation: spinSlow 14s linear infinite;
+}
