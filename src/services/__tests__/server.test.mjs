@@ -18,6 +18,7 @@ describe('server authorization', () => {
       'RAYTV_DATA_DIR',
       'RAYTV_ADMIN_PASSWORD',
       'RAYTV_SESSION_SECRET',
+      'BLOB_READ_WRITE_TOKEN',
       'YOUTUBE_API_KEY',
       'NODE_ENV',
     ]) {
@@ -28,6 +29,7 @@ describe('server authorization', () => {
     process.env.RAYTV_SESSION_SECRET = 'test-session-signing-secret';
     process.env.YOUTUBE_API_KEY = 'test-youtube-secret';
     delete process.env.NODE_ENV;
+    delete process.env.BLOB_READ_WRITE_TOKEN;
 
     server = createServer(async (req, res) => {
       await createApiHandler()(req, res);
@@ -105,5 +107,14 @@ describe('server authorization', () => {
     );
     expect(response.status).toBe(401);
     expect(await response.text()).not.toContain('test-youtube-secret');
+  });
+
+  it('requires persistent Blob storage for Vercel deployments', () => {
+    expect(() =>
+      createApiHandler({
+        requireProductionSecrets: true,
+        requireBlobStorage: true,
+      })
+    ).toThrow('Connect a Vercel Blob store before deploying RayTV.');
   });
 });

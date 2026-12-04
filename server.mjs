@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { get, put } from '@vercel/blob';
 
 const CHANNEL_IDS = [
   'ray-prime',
@@ -122,10 +123,55 @@ async function readBody(req, maxBytes = 1_000_000) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
-export function createApiHandler({ requireProductionSecrets = false } = {}) {
+function createFileDataStore(dataDir) {
+  return {
+    async read(filename) {
+      try {
+        return JSON.parse(await readFile(join(dataDir, filename), 'utf8'));
+      } catch (error) {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    async write(filename, value) {
+      await mkdir(dataDir, { recursive: true });
+      const filePath = join(dataDir, filename);
+      const tempPath = `${filePath}.${randomBytes(8).toString('hex')}.tmp`;
+      await writeFile(tempPath, JSON.stringify(value), { mode: 0o600 });
+      await rename(tempPath, filePath);
+    },
+  };
+}
+
+function createBlobDataStore() {
+  return {
+    async read(filename) {
+      const blob = await get(`raytv/${filename}`, { access: 'private' });
+      if (!blob) return null;
+      return JSON.parse(await new Response(blob.stream).text());
+    },
+    async write(filename, value) {
+      await put(`raytv/${filename}`, JSON.stringify(value), {
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType: 'application/json',
+      });
+    },
+  };
+}
+
+export function createApiHandler({
+  requireProductionSecrets = false,
+  requireBlobStorage = false,
+  storage,
+} = {}) {
   const dataDir = resolve(process.env.RAYTV_DATA_DIR || DEFAULT_DATA_DIR);
-  const programmePath = join(dataDir, 'programme.json');
-  const discoveryPath = join(dataDir, 'discovery.json');
+  const dataStore =
+    storage ??
+    (process.env.BLOB_READ_WRITE_TOKEN
+      ? createBlobDataStore()
+      : createFileDataStore(dataDir));
   const adminPassword = process.env.RAYTV_ADMIN_PASSWORD || '';
   const sessionSecret =
     process.env.RAYTV_SESSION_SECRET ||
@@ -135,11 +181,11 @@ export function createApiHandler({ requireProductionSecrets = false } = {}) {
   const loginAttempts = new Map();
   const apiRequests = new Map();
 
-  if (
-    requireProductionSecrets &&
-    (!adminPassword || !sessionSecret)
-  ) {
+  if (requireProductionSecrets && (!adminPassword || !sessionSecret)) {
     throw new Error('Set RAYTV_ADMIN_PASSWORD and RAYTV_SESSION_SECRET in production.');
+  }
+  if (requireBlobStorage && !process.env.BLOB_READ_WRITE_TOKEN) {
+    throw new Error('Connect a Vercel Blob store before deploying RayTV.');
   }
 
   function signSession(expiresAt) {
@@ -166,43 +212,19 @@ export function createApiHandler({ requireProductionSecrets = false } = {}) {
   }
 
   async function loadProgramme() {
-    try {
-      const saved = JSON.parse(await readFile(programmePath, 'utf8'));
-      return validProgramme(saved) ? saved : defaultProgramme();
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-      return defaultProgramme();
-    }
+    const saved = await dataStore.read('programme.json');
+    return validProgramme(saved) ? saved : defaultProgramme();
   }
 
   async function loadDiscovery() {
-    try {
-      const saved = JSON.parse(await readFile(discoveryPath, 'utf8'));
-      return saved &&
-          saved.byShow &&
-          !Array.isArray(saved.byShow) &&
-          saved.playlistByChannel &&
-          !Array.isArray(saved.playlistByChannel)
-        ? saved
-        : { byShow: {}, playlistByChannel: {} };
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-      return { byShow: {}, playlistByChannel: {} };
-    }
-  }
-
-  async function saveDiscovery(discovery) {
-    await mkdir(dataDir, { recursive: true });
-    const tempPath = `${discoveryPath}.${randomBytes(8).toString('hex')}.tmp`;
-    await writeFile(tempPath, JSON.stringify(discovery), { mode: 0o600 });
-    await rename(tempPath, discoveryPath);
-  }
-
-  async function saveProgramme(programme) {
-    await mkdir(dataDir, { recursive: true });
-    const tempPath = `${programmePath}.${randomBytes(8).toString('hex')}.tmp`;
-    await writeFile(tempPath, JSON.stringify(programme), { mode: 0o600 });
-    await rename(tempPath, programmePath);
+    const saved = await dataStore.read('discovery.json');
+    return saved &&
+        saved.byShow &&
+        !Array.isArray(saved.byShow) &&
+        saved.playlistByChannel &&
+        !Array.isArray(saved.playlistByChannel)
+      ? saved
+      : { byShow: {}, playlistByChannel: {} };
   }
 
   async function proxyYoutube(req, url, res) {
@@ -295,6 +317,9 @@ export function createApiHandler({ requireProductionSecrets = false } = {}) {
         json(res, 200, await loadDiscovery());
       } else if (req.method === 'POST' && url.pathname === '/api/admin/login') {
         if (!isSameOrigin(req)) return json(res, 403, { error: 'Request origin rejected.' });
+        if (!adminPassword || !sessionSecret) {
+          return json(res, 503, { error: 'Administrator sign-in is not configured.' });
+        }
         const address = req.socket.remoteAddress || 'unknown';
         if (!limited(loginAttempts, address, 8, 15 * 60_000)) {
           return json(res, 429, { error: 'Too many sign-in attempts. Try again later.' });
@@ -320,7 +345,7 @@ export function createApiHandler({ requireProductionSecrets = false } = {}) {
         if (!validProgramme(programme)) {
           return json(res, 400, { error: 'Invalid programme configuration.' });
         }
-        await saveProgramme(programme);
+        await dataStore.write('programme.json', programme);
         json(res, 200, { saved: true });
       } else if (req.method === 'PUT' && url.pathname === '/api/discovery') {
         if (!isSameOrigin(req)) return json(res, 403, { error: 'Request origin rejected.' });
@@ -340,7 +365,7 @@ export function createApiHandler({ requireProductionSecrets = false } = {}) {
         ) {
           return json(res, 400, { error: 'Invalid discovery data.' });
         }
-        await saveDiscovery(discovery);
+        await dataStore.write('discovery.json', discovery);
         json(res, 200, { saved: true });
       } else if (req.method === 'GET' && url.pathname === '/api/youtube') {
         if (!isAdmin(req)) return json(res, 401, { error: 'Sign in required.' });

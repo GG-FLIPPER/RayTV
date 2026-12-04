@@ -37,8 +37,8 @@ environment variables, or any variable beginning with `VITE_`. Vite embeds
 key-backed requests; the YouTube API proxy requires administrator sign-in.
 
 Keep `.env` private and untracked. `.env.example` contains variable names only,
-not real credentials. See [DEPLOYMENT.md](DEPLOYMENT.md) for hosting, HTTPS,
-and persistent storage requirements.
+not real credentials. See [DEPLOYMENT.md](DEPLOYMENT.md) for Vercel setup,
+HTTPS, and persistent storage requirements.
 
 ## Open-source scope
 
