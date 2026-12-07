@@ -40,7 +40,6 @@
 }
 
 .dual-video-layer,
-.yt-host-wrapper,
 .broadcast-video-el {
   position: absolute;
   inset: 0;
@@ -50,9 +49,29 @@
   background: #000;
 }
 
+/* Conceal YouTube embed until startup chrome finishes fading and apply CRT
+   broadcast overscan so YouTube's top title bar and bottom watermark sit
+   permanently outside the clipped TV screen. */
+.yt-host-wrapper {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+
+.yt-host-wrapper.is-revealed {
+  opacity: 1;
+}
+
+.yt-host-wrapper .yt-host-mount,
 .yt-host-wrapper iframe {
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  top: -66px;
+  left: -6%;
+  width: 112%;
+  height: calc(100% + 132px);
   border: 0;
   pointer-events: none;
 }
@@ -156,7 +175,7 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: rgba(3, 5, 10, 0.88);
+  background: radial-gradient(circle at 50% 45%, #19263d 0%, #070a12 85%);
   color: #fff;
   text-align: center;
   padding: 20px;

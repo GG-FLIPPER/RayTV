@@ -119,6 +119,7 @@ export function DualVideoPlayer({
   const [streamError, setStreamError] = useState(false);
   const [isBuffering, setIsBuffering] = useState(true);
   const [needsUserPlay, setNeedsUserPlay] = useState(false);
+  const [ytRevealedId, setYtRevealedId] = useState<string | null>(null);
 
   latestSeekRef.current = targetSeekSec;
   latestMutedRef.current = isMuted;
@@ -130,6 +131,7 @@ export function DualVideoPlayer({
     setStreamError(false);
     setIsBuffering(true);
     setNeedsUserPlay(false);
+    setYtRevealedId(null);
   }, [program.id]);
 
   // Auto-skip dead streams cleanly after a brief Stand By notice
@@ -143,6 +145,7 @@ export function DualVideoPlayer({
 
   const effectiveIsYouTube =
     program.sourceType === 'youtube' && !useFallbackArchive;
+  const isYtRevealed = effectiveIsYouTube && ytRevealedId === program.id;
   const archiveUrl =
     program.sourceType === 'archive'
       ? program.src
@@ -250,13 +253,23 @@ export function DualVideoPlayer({
 
     let cancelled = false;
     let autoplayCheckTimer: number | null = null;
+    let revealTimer: number | null = null;
+    let revealedForInstance = false;
+
+    const clearRevealTimer = () => {
+      if (revealTimer !== null) {
+        window.clearTimeout(revealTimer);
+        revealTimer = null;
+      }
+    };
+
     setIsBuffering(true);
     setNeedsUserPlay(false);
+    setYtRevealedId(null);
 
     wrapper.innerHTML = '';
     const mountDiv = document.createElement('div');
-    mountDiv.style.width = '100%';
-    mountDiv.style.height = '100%';
+    mountDiv.className = 'yt-host-mount';
     wrapper.appendChild(mountDiv);
 
     loadYouTubeIframeApi()
@@ -290,9 +303,6 @@ export function DualVideoPlayer({
               ytPlayerRef.current = p;
               p.setVolume(latestVolumeRef.current);
               p.mute();
-              if (!program.isLive) {
-                p.seekTo(Math.max(0, Math.floor(latestSeekRef.current)), true);
-              }
               p.playVideo();
               const iframe = wrapper.querySelector('iframe');
               if (iframe) {
@@ -302,9 +312,11 @@ export function DualVideoPlayer({
               autoplayCheckTimer = window.setTimeout(() => {
                 if (cancelled || p.getPlayerState?.() === 1) return;
                 if (p.getPlayerState?.() === 3) return;
+                clearRevealTimer();
+                setYtRevealedId(null);
                 setIsBuffering(false);
                 setNeedsUserPlay(true);
-              }, 4000);
+              }, 4500);
             },
             onStateChange: ({ target, data }) => {
               if (cancelled) return;
@@ -313,25 +325,58 @@ export function DualVideoPlayer({
                   window.clearTimeout(autoplayCheckTimer);
                   autoplayCheckTimer = null;
                 }
-                target.setVolume(latestVolumeRef.current);
-                if (latestMutedRef.current || latestHiddenRef.current) {
-                  target.mute();
-                } else {
-                  target.unMute();
-                }
                 setNeedsUserPlay(false);
-                setIsBuffering(false);
                 setStreamError(false);
+
+                const revealNow = () => {
+                  if (cancelled) return;
+                  revealedForInstance = true;
+                  revealTimer = null;
+                  target.setVolume(latestVolumeRef.current);
+                  if (latestMutedRef.current || latestHiddenRef.current) {
+                    target.mute();
+                  } else {
+                    target.unMute();
+                  }
+                  setYtRevealedId(program.id);
+                  setIsBuffering(false);
+                };
+
+                if (revealedForInstance) {
+                  revealNow();
+                } else if (revealTimer === null) {
+                  // Hold behind RayTV tuning slate while YouTube's initial title/play chrome fades out
+                  revealTimer = window.setTimeout(revealNow, 1450);
+                }
               } else if (data === 3) {
+                clearRevealTimer();
+                revealedForInstance = false;
                 setNeedsUserPlay(false);
+                setYtRevealedId(null);
                 setIsBuffering(true);
+              } else if (data === 0 || data === 2 || data === -1) {
+                clearRevealTimer();
+                revealedForInstance = false;
+                setYtRevealedId(null);
+                setIsBuffering(true);
+                if (data === 0 && !program.isLive) {
+                  try {
+                    target.mute();
+                    target.seekTo(0, true);
+                    target.playVideo();
+                  } catch {
+                    // Ignore transient replay errors
+                  }
+                }
               }
             },
             onError: () => {
               if (cancelled) return;
+              clearRevealTimer();
               if (autoplayCheckTimer !== null) {
                 window.clearTimeout(autoplayCheckTimer);
               }
+              setYtRevealedId(null);
               if (program.fallbackArchiveSrc) {
                 setUseFallbackArchive(true);
               } else {
@@ -345,6 +390,8 @@ export function DualVideoPlayer({
       })
       .catch(() => {
         if (cancelled) return;
+        clearRevealTimer();
+        setYtRevealedId(null);
         if (program.fallbackArchiveSrc) {
           setUseFallbackArchive(true);
         } else {
@@ -355,6 +402,7 @@ export function DualVideoPlayer({
 
     return () => {
       cancelled = true;
+      clearRevealTimer();
       if (autoplayCheckTimer !== null) {
         window.clearTimeout(autoplayCheckTimer);
       }
@@ -377,7 +425,7 @@ export function DualVideoPlayer({
     isPoweredOn,
   ]);
 
-  // Sync mute, volume, and drift for YouTube Player (skip seek drift on live streams)
+  // Sync mute, volume, and drift for YouTube Player (skip seek drift on live streams or while concealed)
   useEffect(() => {
     if (!effectiveIsYouTube || !isPoweredOn) return;
     const player = ytPlayerRef.current;
@@ -385,17 +433,17 @@ export function DualVideoPlayer({
 
     try {
       player.setVolume(volume);
-      if (isMuted || isHiddenByBumper) {
+      if (isMuted || isHiddenByBumper || !isYtRevealed) {
         player.mute();
       } else {
         player.unMute();
       }
-      if (!program.isLive) {
+      if (!program.isLive && isYtRevealed) {
         const current = player.getCurrentTime?.();
         if (
           typeof current === 'number' &&
           Number.isFinite(current) &&
-          Math.abs(current - targetSeekSec) > 4.5
+          Math.abs(current - targetSeekSec) > 7.0
         ) {
           player.seekTo(Math.max(0, Math.floor(targetSeekSec)), true);
         }
@@ -405,6 +453,7 @@ export function DualVideoPlayer({
     }
   }, [
     effectiveIsYouTube,
+    isYtRevealed,
     program.isLive,
     isMuted,
     volume,
@@ -418,9 +467,9 @@ export function DualVideoPlayer({
     const player = ytPlayerRef.current;
     if (!player) return;
     setNeedsUserPlay(false);
+    setYtRevealedId(null);
     setIsBuffering(true);
-    if (isMuted || isHiddenByBumper) player.mute();
-    else player.unMute();
+    player.mute();
     player.playVideo();
   };
 
@@ -428,10 +477,21 @@ export function DualVideoPlayer({
     return null;
   }
 
+  const showTuningSlate =
+    (isBuffering || (effectiveIsYouTube && !isYtRevealed)) &&
+    !needsUserPlay &&
+    !isHiddenByBumper &&
+    !streamError;
+
   return (
     <div className="dual-video-layer" aria-label={`Now playing ${program.title}`}>
       {effectiveIsYouTube ? (
-        <div ref={ytWrapperRef} className="yt-host-wrapper" />
+        <div
+          ref={ytWrapperRef}
+          className={`yt-host-wrapper ${
+            isYtRevealed ? 'is-revealed' : 'is-concealed'
+          }`}
+        />
       ) : (
         <video
           key={archiveUrl}
@@ -444,7 +504,7 @@ export function DualVideoPlayer({
         />
       )}
 
-      {isBuffering && !isHiddenByBumper && !streamError && (
+      {showTuningSlate && (
         <div className="tuning-slate">
           <div className="tuning-sun-spinner" aria-hidden="true" />
           <div className="tuning-text">TUNING RAYTV SATELLITE FEED...</div>
